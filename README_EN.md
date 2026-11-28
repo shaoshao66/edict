@@ -359,8 +359,6 @@ edict/
 │   └── groups/                 # Agent groups (sansheng / liubu)
 ├── scripts/                    # Data sync & automation scripts
 │   ├── kanban_update.py        #   Kanban CLI with data sanitization + state machine
-│   ├── agentrec_advisor.py     #   Agent model recommendation (merit + cost optimization)
-│   ├── linucb_router.py        #   LinUCB smart routing
 │   ├── refresh_watcher.py      #   Data change watcher
 │   └── ...                     #   fetch_morning_news, sync, etc.
 ├── tests/

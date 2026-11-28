@@ -6,5 +6,4 @@
 # scripts/*.py - json, pathlib, subprocess, datetime, etc.
 
 # 可选依赖（按需安装）
-numpy             # scripts/linucb_router.py - 吏部智选 AgentRec 模型推荐
 # playwright      # scripts/take_screenshots.py - 自动截图（需要额外安装浏览器: playwright install chromium）

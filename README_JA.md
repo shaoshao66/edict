@@ -359,7 +359,6 @@ edict/
 │   └── groups/                 # エージェントグループ（sansheng / liubu）
 ├── scripts/                    # データ同期＆自動化スクリプト
 │   ├── kanban_update.py        #   かんばんCLI（データサニタイズ + ステートマシン付き）
-│   ├── agentrec_advisor.py     #   エージェントモデル推薦（功過簿 + コスト最適化）
 │   ├── refresh_watcher.py      #   データ変更ウォッチャー
 │   └── ...                     #   fetch_morning_news、syncなど
 ├── tests/
