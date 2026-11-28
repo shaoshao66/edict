@@ -43,7 +43,12 @@ def project(tmp_path, monkeypatch):
     # Patch module-level state
     monkeypatch.setattr(sac, 'BASE', proj)
     monkeypatch.setattr(sac, '_SOUL_DEPLOY_MAP', {'agent-a': 'aaa'})
-    monkeypatch.setattr(pathlib.Path, 'home', staticmethod(lambda: home))
+    # sync_scripts_to_workspaces() / deploy_soul_files() 读的是模块级常量
+    # OPENCLAW_HOME；该常量在 import 时已求值，改 pathlib.Path.home 是无效的
+    # （而且会连带影响 os.path.expanduser('~') 的全局行为）。直接替换常量本身。
+    openclaw_home = home / '.openclaw'
+    openclaw_home.mkdir(parents=True)
+    monkeypatch.setattr(sac, 'OPENCLAW_HOME', openclaw_home)
 
     return types.SimpleNamespace(root=proj, scripts=scripts, data=data, home=home)
 
