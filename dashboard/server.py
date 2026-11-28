@@ -41,7 +41,16 @@ if str(CHANNELS_DIR.parent) not in sys.path:
     sys.path.insert(0, str(CHANNELS_DIR.parent))
 from channels import get_channel, get_channel_info, CHANNELS as NOTIFICATION_CHANNELS
 
-OCLAW_HOME = pathlib.Path.home() / '.openclaw'
+
+def oclaw_home() -> pathlib.Path:
+    """OpenClaw 主目录 —— 每次调用时解析。
+
+    不要改回模块级常量：常量在 import 时求值，之后改 HOME / patch
+    pathlib.Path.home 都不会生效，测试无法隔离。
+    """
+    return pathlib.Path.home() / '.openclaw'
+
+
 MAX_REQUEST_BODY = 1 * 1024 * 1024  # 1 MB
 ALLOWED_ORIGIN = None  # Set via --cors; None means restrict to localhost
 _DASHBOARD_PORT = 7891  # Updated at startup from --port arg
@@ -92,7 +101,7 @@ def cors_headers(h):
 def _iter_task_data_dirs():
     """返回可用的任务数据目录候选（优先 workspace，其次本地 data）。"""
     dirs = [DATA]
-    for p in sorted(OCLAW_HOME.glob('workspace-*/data')):
+    for p in sorted(oclaw_home().glob('workspace-*/data')):
         if p.is_dir():
             dirs.append(p)
     return dirs
@@ -299,8 +308,8 @@ def read_skill_content(agent_id, skill_name):
     if not sk:
         return {'ok': False, 'error': f'技能 {skill_name} 不存在'}
     skill_path = pathlib.Path(sk.get('path', '')).resolve()
-    # 路径遍历保护：确保路径在 OCLAW_HOME 或项目目录下
-    allowed_roots = (OCLAW_HOME.resolve(), BASE.parent.resolve())
+    # 路径遍历保护：确保路径在 oclaw_home() 或项目目录下
+    allowed_roots = (oclaw_home().resolve(), BASE.parent.resolve())
     if not any(str(skill_path).startswith(str(root)) for root in allowed_roots):
         return {'ok': False, 'error': '路径不在允许的目录范围内'}
     if not skill_path.exists():
@@ -318,7 +327,7 @@ def add_skill_to_agent(agent_id, skill_name, description, trigger=''):
         return {'ok': False, 'error': f'skill_name 含非法字符: {skill_name}'}
     if not _SAFE_NAME_RE.match(agent_id):
         return {'ok': False, 'error': f'agentId 含非法字符: {agent_id}'}
-    workspace = OCLAW_HOME / f'workspace-{agent_id}' / 'skills' / skill_name
+    workspace = oclaw_home() / f'workspace-{agent_id}' / 'skills' / skill_name
     workspace.mkdir(parents=True, exist_ok=True)
     skill_md = workspace / 'SKILL.md'
     desc_line = description or skill_name
@@ -394,7 +403,7 @@ def add_remote_skill(agent_id, skill_name, source_url, description=''):
             if not local_path.exists():
                 return {'ok': False, 'error': f'本地文件不存在: {local_path}'}
             # 路径遍历防护：与本地路径分支一致，确保在允许范围内
-            allowed_roots = (OCLAW_HOME.resolve(), BASE.parent.resolve())
+            allowed_roots = (oclaw_home().resolve(), BASE.parent.resolve())
             if not any(str(local_path).startswith(str(root)) for root in allowed_roots):
                 return {'ok': False, 'error': '路径不在允许的目录范围内'}
             content = local_path.read_text()
@@ -405,7 +414,7 @@ def add_remote_skill(agent_id, skill_name, source_url, description=''):
             if not local_path.exists():
                 return {'ok': False, 'error': f'本地文件不存在: {local_path}'}
             # 路径遍历防护
-            allowed_roots = (OCLAW_HOME.resolve(), BASE.parent.resolve())
+            allowed_roots = (oclaw_home().resolve(), BASE.parent.resolve())
             if not any(str(local_path).startswith(str(root)) for root in allowed_roots):
                 return {'ok': False, 'error': '路径不在允许的目录范围内'}
             content = local_path.read_text()
@@ -434,7 +443,7 @@ def add_remote_skill(agent_id, skill_name, source_url, description=''):
         return {'ok': False, 'error': f'YAML 格式无效: {str(e)[:100]}'}
     
     # 创建本地目录
-    workspace = OCLAW_HOME / f'workspace-{agent_id}' / 'skills' / skill_name
+    workspace = oclaw_home() / f'workspace-{agent_id}' / 'skills' / skill_name
     workspace.mkdir(parents=True, exist_ok=True)
     skill_md = workspace / 'SKILL.md'
     
@@ -477,7 +486,7 @@ def get_remote_skills_list():
     remote_skills = []
     
     # 遍历所有 workspace
-    for ws_dir in OCLAW_HOME.glob('workspace-*'):
+    for ws_dir in oclaw_home().glob('workspace-*'):
         agent_id = ws_dir.name.replace('workspace-', '')
         skills_dir = ws_dir / 'skills'
         if not skills_dir.exists():
@@ -526,7 +535,7 @@ def update_remote_skill(agent_id, skill_name):
     if not _SAFE_NAME_RE.match(skill_name):
         return {'ok': False, 'error': f'skillName 含非法字符: {skill_name}'}
     
-    workspace = OCLAW_HOME / f'workspace-{agent_id}' / 'skills' / skill_name
+    workspace = oclaw_home() / f'workspace-{agent_id}' / 'skills' / skill_name
     source_json = workspace / '.source.json'
     skill_md = workspace / 'SKILL.md'
     
@@ -558,7 +567,7 @@ def remove_remote_skill(agent_id, skill_name):
     if not _SAFE_NAME_RE.match(skill_name):
         return {'ok': False, 'error': f'skillName 含非法字符: {skill_name}'}
     
-    workspace = OCLAW_HOME / f'workspace-{agent_id}' / 'skills' / skill_name
+    workspace = oclaw_home() / f'workspace-{agent_id}' / 'skills' / skill_name
     if not workspace.exists():
         return {'ok': False, 'error': f'技能不存在: {skill_name}'}
     
@@ -845,7 +854,7 @@ def _get_agent_session_status(agent_id):
     """读取 Agent 的 sessions.json 获取活跃状态。
     返回: (last_active_ts_ms, session_count, is_busy)
     """
-    sessions_file = OCLAW_HOME / 'agents' / agent_id / 'sessions' / 'sessions.json'
+    sessions_file = oclaw_home() / 'agents' / agent_id / 'sessions' / 'sessions.json'
     if not sessions_file.exists():
         return 0, 0, False
     try:
@@ -880,7 +889,7 @@ def _check_agent_process(agent_id):
 
 def _check_agent_workspace(agent_id):
     """检查 Agent 工作空间是否存在。"""
-    ws = OCLAW_HOME / f'workspace-{agent_id}'
+    ws = oclaw_home() / f'workspace-{agent_id}'
     return ws.is_dir()
 
 
@@ -1552,7 +1561,7 @@ def get_agent_activity(agent_id, limit=30, task_id=None):
     """从 Agent 的 session jsonl 读取最近活动。
     如果 task_id 不为空，只返回提及该 task_id 的相关条目。
     """
-    sessions_dir = OCLAW_HOME / 'agents' / agent_id / 'sessions'
+    sessions_dir = oclaw_home() / 'agents' / agent_id / 'sessions'
     if not sessions_dir.exists():
         return []
 
@@ -1621,7 +1630,7 @@ def get_agent_activity_by_keywords(agent_id, keywords, limit=20):
     """从 agent session 中按关键词匹配获取活动条目。
     找到包含关键词的 session 文件，只读该文件的活动。
     """
-    sessions_dir = OCLAW_HOME / 'agents' / agent_id / 'sessions'
+    sessions_dir = oclaw_home() / 'agents' / agent_id / 'sessions'
     if not sessions_dir.exists():
         return []
 
@@ -1707,7 +1716,7 @@ def get_agent_latest_segment(agent_id, limit=20):
     """获取 Agent 最新一轮对话段（最后一条 user 消息起的所有内容）。
     用于活跃任务没有精确匹配时，展示 Agent 的实时工作状态。
     """
-    sessions_dir = OCLAW_HOME / 'agents' / agent_id / 'sessions'
+    sessions_dir = oclaw_home() / 'agents' / agent_id / 'sessions'
     if not sessions_dir.exists():
         return []
 

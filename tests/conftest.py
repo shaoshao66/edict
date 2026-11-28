@@ -1,18 +1,13 @@
 """测试会话级隔离。
 
-必须在任何测试模块 import 之前生效 —— 这一步没有替代方案：
+`EDICT_HOME` 必须在测试模块 import 之前设置：`scripts/kanban_update.py` 的
+`_BASE` / `TASKS_FILE` / `AUDIT_FILE` 都是 import 时求值的模块级常量，
+等测试跑起来再 monkeypatch 已经太晚；`_trigger_refresh()` 还会 fork 子进程。
+pytest 保证 conftest.py 先于同目录的测试模块被 import，所以这里的设置有效。
 
-* `scripts/kanban_update.py` 的 `_BASE` / `TASKS_FILE` / `AUDIT_FILE`
-* `scripts/sync_agent_config.py` 的 `OPENCLAW_HOME`
-* `dashboard/server.py` 的 `OCLAW_HOME` / `DATA`
-
-都是 import 时求值的模块级常量。等测试跑起来再 monkeypatch 已经太晚，
-而且 `_trigger_refresh()` 这类副作用还会 fork 子进程。因此只能在
-pytest 加载 conftest 的阶段改环境变量 / 替换模块属性，让它们一开始就
-指向临时目录。
-
-pytest 保证 conftest.py 先于同目录的测试模块被 import，所以这里设置
-`EDICT_HOME` 对 `kanban_update` 是有效的。
+`OPENCLAW_HOME` 作为兜底：`scripts/sync_agent_config.py` 与
+`dashboard/server.py` 已改为调用时解析，忘记显式隔离的测试也只会落到
+这里的临时目录，不会碰真实的 ~/.openclaw。
 """
 import atexit
 import os
@@ -33,6 +28,9 @@ _DATA.mkdir(parents=True)
 (_DATA / ".refresh_watcher_pid").write_text("", encoding="utf-8")
 
 os.environ["EDICT_HOME"] = str(_EDICT_HOME)
+# 兜底：任何忘记隔离的用例也不会写真实的 ~/.openclaw
+os.environ["OPENCLAW_HOME"] = str(_ROOT / ".openclaw")
+(_ROOT / ".openclaw").mkdir()
 atexit.register(shutil.rmtree, _ROOT, True)
 
 

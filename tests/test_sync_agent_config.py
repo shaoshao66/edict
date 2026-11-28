@@ -31,11 +31,11 @@ def test_sync_agent_config_accepts_allow_agents_key(tmp_path, monkeypatch):
     cfg_path = tmp_path / "openclaw.json"
     cfg_path.write_text(json.dumps(cfg, ensure_ascii=False))
 
-    monkeypatch.setattr(sync_agent_config, "OPENCLAW_CFG", cfg_path)
+    # openclaw_cfg_path() / openclaw_home() 均为运行时解析：把 OPENCLAW_HOME
+    # 指向 tmp_path 后，配置路径正好是 tmp_path/openclaw.json，
+    # main() 末尾的 SOUL 部署与脚本同步也一并落在临时目录。
+    monkeypatch.setenv("OPENCLAW_HOME", str(tmp_path))
     monkeypatch.setattr(sync_agent_config, "DATA", tmp_path / "data")
-    # main() 末尾会 deploy_soul_files() + sync_scripts_to_workspaces()，
-    # 两者都写 OPENCLAW_HOME。不隔离就会写进真实的 ~/.openclaw。
-    monkeypatch.setattr(sync_agent_config, "OPENCLAW_HOME", tmp_path / ".openclaw")
     monkeypatch.setattr(sync_agent_config, "_SOUL_DEPLOY_MAP", {"taizi": "taizi"})
 
     sync_agent_config.main()

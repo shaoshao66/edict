@@ -13,7 +13,7 @@ sys.path.insert(0, str(REPO_ROOT / 'dashboard'))
 sys.path.insert(0, str(REPO_ROOT / 'scripts'))
 
 
-def test_file_url_path_traversal_blocked(tmp_path):
+def test_file_url_path_traversal_blocked(tmp_path, monkeypatch):
     """file:// URLs pointing outside allowed_roots must be rejected."""
     import server as srv
 
@@ -25,10 +25,10 @@ def test_file_url_path_traversal_blocked(tmp_path):
     }))
     srv.DATA = data_dir
 
-    # Create a temp OCLAW_HOME that doesn't contain the secret file
-    oclaw_home = tmp_path / '.openclaw'
-    oclaw_home.mkdir()
-    srv.OCLAW_HOME = oclaw_home
+    # Create a temp openclaw home that doesn't contain the secret file
+    fake_home = tmp_path / '.openclaw'
+    fake_home.mkdir()
+    monkeypatch.setattr(srv, 'oclaw_home', lambda: fake_home)
 
     # Create a "secret" file outside any allowed root
     secret_dir = tmp_path / 'secrets'
@@ -50,7 +50,7 @@ def test_file_url_path_traversal_blocked(tmp_path):
     )
 
 
-def test_file_url_within_allowed_roots_works(tmp_path):
+def test_file_url_within_allowed_roots_works(tmp_path, monkeypatch):
     """file:// URLs within allowed_roots should still work after the fix."""
     import server as srv
 
@@ -62,12 +62,12 @@ def test_file_url_within_allowed_roots_works(tmp_path):
     }))
     srv.DATA = data_dir
 
-    oclaw_home = tmp_path / '.openclaw'
-    oclaw_home.mkdir()
-    srv.OCLAW_HOME = oclaw_home
+    fake_home = tmp_path / '.openclaw'
+    fake_home.mkdir()
+    monkeypatch.setattr(srv, 'oclaw_home', lambda: fake_home)
 
-    # Place a valid skill file inside OCLAW_HOME (an allowed root)
-    skill_src = oclaw_home / 'shared_skills' / 'goodskill'
+    # Place a valid skill file inside the openclaw home (an allowed root)
+    skill_src = fake_home / 'shared_skills' / 'goodskill'
     skill_src.mkdir(parents=True)
     good_file = skill_src / 'SKILL.md'
     good_file.write_text('---\nname: goodskill\ndescription: a good skill\n---\n\n# Good Skill\n\nDoes good things.\n')
@@ -79,7 +79,7 @@ def test_file_url_within_allowed_roots_works(tmp_path):
     )
 
 
-def test_file_url_etc_passwd_blocked(tmp_path):
+def test_file_url_etc_passwd_blocked(tmp_path, monkeypatch):
     """Classic /etc/passwd read via file:// must be blocked."""
     import server as srv
 
@@ -90,9 +90,9 @@ def test_file_url_etc_passwd_blocked(tmp_path):
     }))
     srv.DATA = data_dir
 
-    oclaw_home = tmp_path / '.openclaw'
-    oclaw_home.mkdir()
-    srv.OCLAW_HOME = oclaw_home
+    fake_home = tmp_path / '.openclaw'
+    fake_home.mkdir()
+    monkeypatch.setattr(srv, 'oclaw_home', lambda: fake_home)
 
     result = srv.add_remote_skill('testagent', 'readpasswd', 'file:///etc/passwd')
 
