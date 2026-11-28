@@ -13,8 +13,20 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(name)s] %(message
 # Auto-detect project root (parent of scripts/)
 BASE = pathlib.Path(__file__).parent.parent
 DATA = BASE / 'data'
-OPENCLAW_HOME = get_openclaw_home()
-OPENCLAW_CFG = OPENCLAW_HOME / 'openclaw.json'
+
+
+def openclaw_home() -> pathlib.Path:
+    """OpenClaw 主目录 —— 每次调用时解析。
+
+    不要改回模块级常量：常量在 import 时求值，之后改 OPENCLAW_HOME
+    环境变量不会生效，测试也无法隔离，写入会落到真实的 ~/.openclaw。
+    """
+    return get_openclaw_home()
+
+
+def openclaw_cfg_path() -> pathlib.Path:
+    return openclaw_home() / 'openclaw.json'
+
 
 ID_LABEL = {
     'taizi':    {'label': '太子',   'role': '太子',     'duty': '飞书消息分拣与回奏',  'emoji': '🤴'},
@@ -120,9 +132,10 @@ def _collect_openclaw_models(cfg):
 
 
 def main():
+    home = openclaw_home()
     cfg = {}
     try:
-        cfg = json.loads(OPENCLAW_CFG.read_text(encoding='utf-8'))
+        cfg = json.loads(openclaw_cfg_path().read_text(encoding='utf-8'))
     except Exception as e:
         log.warning(f'cannot read openclaw.json: {e}')
         return
@@ -139,7 +152,7 @@ def main():
         if ag_id not in ID_LABEL:
             continue
         meta = ID_LABEL[ag_id]
-        workspace = ag.get('workspace', str(OPENCLAW_HOME / f'workspace-{ag_id}'))
+        workspace = ag.get('workspace', str(home / f'workspace-{ag_id}'))
         if 'allowAgents' in ag:
             allow_agents = ag.get('allowAgents', []) or []
         else:
@@ -157,13 +170,13 @@ def main():
 
     # 补充不在 openclaw.json agents list 中的 agent（兼容旧版 main）
     EXTRA_AGENTS = {
-        'taizi':   {'model': default_model, 'workspace': str(OPENCLAW_HOME / 'workspace-taizi'),
+        'taizi':   {'model': default_model, 'workspace': str(home / 'workspace-taizi'),
                     'allowAgents': ['zhongshu']},
-        'main':    {'model': default_model, 'workspace': str(OPENCLAW_HOME / 'workspace-main'),
+        'main':    {'model': default_model, 'workspace': str(home / 'workspace-main'),
                     'allowAgents': ['zhongshu','menxia','shangshu','hubu','libu','bingbu','xingbu','gongbu','libu_hr']},
-        'zaochao': {'model': default_model, 'workspace': str(OPENCLAW_HOME / 'workspace-zaochao'),
+        'zaochao': {'model': default_model, 'workspace': str(home / 'workspace-zaochao'),
                     'allowAgents': []},
-        'libu_hr': {'model': default_model, 'workspace': str(OPENCLAW_HOME / 'workspace-libu_hr'),
+        'libu_hr': {'model': default_model, 'workspace': str(home / 'workspace-libu_hr'),
                     'allowAgents': ['shangshu']},
     }
     for ag_id, extra in EXTRA_AGENTS.items():
@@ -263,11 +276,12 @@ def sync_scripts_to_workspaces():
     ``TASKS_FILE`` pointing to the canonical ``data/`` folder.
     """
     scripts_src = BASE / 'scripts'
+    home = openclaw_home()
     if not scripts_src.is_dir():
         return
     synced = 0
     for proj_name, runtime_id in _SOUL_DEPLOY_MAP.items():
-        ws_scripts = OPENCLAW_HOME / f'workspace-{runtime_id}' / 'scripts'
+        ws_scripts = home / f'workspace-{runtime_id}' / 'scripts'
         ws_scripts.mkdir(parents=True, exist_ok=True)
         for src_file in scripts_src.iterdir():
             if src_file.suffix not in ('.py', '.sh') or src_file.stem.startswith('__'):
@@ -279,7 +293,7 @@ def sync_scripts_to_workspaces():
             except Exception:
                 continue
     # also sync to workspace-main for legacy compatibility
-    ws_main_scripts = OPENCLAW_HOME / 'workspace-main' / 'scripts'
+    ws_main_scripts = home / 'workspace-main' / 'scripts'
     ws_main_scripts.mkdir(parents=True, exist_ok=True)
     for src_file in scripts_src.iterdir():
         if src_file.suffix not in ('.py', '.sh') or src_file.stem.startswith('__'):
@@ -297,12 +311,13 @@ def sync_scripts_to_workspaces():
 def deploy_soul_files():
     """将项目 agents/xxx/SOUL.md 部署到 ~/.openclaw/workspace-xxx/SOUL.md"""
     agents_dir = BASE / 'agents'
+    home = openclaw_home()
     deployed = 0
     for proj_name, runtime_id in _SOUL_DEPLOY_MAP.items():
         src = agents_dir / proj_name / 'SOUL.md'
         if not src.exists():
             continue
-        ws_dst = OPENCLAW_HOME / f'workspace-{runtime_id}' / 'SOUL.md'
+        ws_dst = home / f'workspace-{runtime_id}' / 'SOUL.md'
         ws_dst.parent.mkdir(parents=True, exist_ok=True)
         # 只在内容不同时更新（避免不必要的写入）
         src_text = src.read_text(encoding='utf-8', errors='ignore')
@@ -315,7 +330,7 @@ def deploy_soul_files():
             deployed += 1
         # 太子兼容：同步一份到 legacy main agent 目录
         if runtime_id == 'taizi':
-            ag_dst = OPENCLAW_HOME / 'agents' / 'main' / 'SOUL.md'
+            ag_dst = home / 'agents' / 'main' / 'SOUL.md'
             ag_dst.parent.mkdir(parents=True, exist_ok=True)
             try:
                 ag_text = ag_dst.read_text(encoding='utf-8', errors='ignore')
@@ -324,7 +339,7 @@ def deploy_soul_files():
             if src_text != ag_text:
                 ag_dst.write_text(src_text, encoding='utf-8')
         # 确保 sessions 目录存在
-        sess_dir = OPENCLAW_HOME / 'agents' / runtime_id / 'sessions'
+        sess_dir = home / 'agents' / runtime_id / 'sessions'
         sess_dir.mkdir(parents=True, exist_ok=True)
     if deployed:
         log.info(f'{deployed} SOUL.md files deployed')

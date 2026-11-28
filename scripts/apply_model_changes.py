@@ -9,8 +9,13 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(name)s] %(message
 
 BASE = pathlib.Path(__file__).parent.parent
 DATA = BASE / 'data'
-OPENCLAW_HOME = get_openclaw_home()
-OPENCLAW_CFG = OPENCLAW_HOME / 'openclaw.json'
+
+
+def openclaw_cfg_path() -> pathlib.Path:
+    """调用时解析，避免 import-time 快照（测试隔离依赖这一点）。"""
+    return get_openclaw_home() / 'openclaw.json'
+
+
 PENDING = DATA / 'pending_model_changes.json'
 CHANGE_LOG = DATA / 'model_change_log.json'
 MAX_BACKUPS = 10
@@ -25,7 +30,7 @@ def rj(path, default):
 
 def cleanup_backups():
     """只保留最近 MAX_BACKUPS 个备份"""
-    pattern = str(OPENCLAW_CFG.parent / 'openclaw.json.bak.model-*')
+    pattern = str(openclaw_cfg_path().parent / 'openclaw.json.bak.model-*')
     baks = sorted(glob.glob(pattern))
     for old in baks[:-MAX_BACKUPS]:
         try:
@@ -41,7 +46,7 @@ def main():
     if not pending:
         return
 
-    cfg = rj(OPENCLAW_CFG, {})
+    cfg = rj(openclaw_cfg_path(), {})
     agents_list = cfg.get('agents', {}).get('list', [])
     default_model = cfg.get('agents', {}).get('defaults', {}).get('model', {}).get('primary', '')
 
@@ -74,10 +79,10 @@ def main():
         old_text = json.dumps(cfg, ensure_ascii=False, sort_keys=True)
         new_text = json.dumps(new_cfg, ensure_ascii=False, sort_keys=True)
         if old_text != new_text:
-            bak = OPENCLAW_CFG.parent / f'openclaw.json.bak.model-{datetime.datetime.now().strftime("%Y%m%d-%H%M%S")}'
-            shutil.copy2(OPENCLAW_CFG, bak)
+            bak = openclaw_cfg_path().parent / f'openclaw.json.bak.model-{datetime.datetime.now().strftime("%Y%m%d-%H%M%S")}'
+            shutil.copy2(openclaw_cfg_path(), bak)
             cleanup_backups()
-            atomic_json_write(OPENCLAW_CFG, new_cfg)
+            atomic_json_write(openclaw_cfg_path(), new_cfg)
         cfg = new_cfg
 
         log_data = rj(CHANGE_LOG, [])
@@ -101,7 +106,7 @@ def main():
             log.error(f'gateway restart failed: {e}')
             # 回滚配置
             if bak.exists():
-                shutil.copy2(bak, OPENCLAW_CFG)
+                shutil.copy2(bak, openclaw_cfg_path())
                 log.warning('rolled back openclaw.json from backup')
                 rollback = True
                 for a in applied:

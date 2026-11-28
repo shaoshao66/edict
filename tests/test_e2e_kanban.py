@@ -2,26 +2,24 @@
 """端到端测试 kanban_update.py 的清洗+创建+流转全流程
 
 既可以 pytest 运行，也可以 python3 直接运行。
+
+隔离说明：数据文件路径由 tests/conftest.py 通过 EDICT_HOME 指向临时目录，
+本文件不再读写仓库里的 data/，也不再 chdir（那会污染整个 pytest 会话）。
 """
-import sys, os, json, pathlib, pytest
+import json
+import pathlib
+import sys
 
-# 切换到 scripts 目录（file_lock 依赖）
-_SCRIPTS_DIR = os.path.join(os.path.dirname(__file__), '..', 'scripts')
-os.chdir(_SCRIPTS_DIR)
-sys.path.insert(0, '.')
+import pytest
 
-from kanban_update import (
-    _sanitize_title, _sanitize_remark, _is_valid_task_title,
-    cmd_create, cmd_flow, cmd_state, cmd_done, load, TASKS_FILE
+_SCRIPTS_DIR = pathlib.Path(__file__).resolve().parent.parent / 'scripts'
+if str(_SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_SCRIPTS_DIR))
+
+import kanban_update as kb  # noqa: E402
+from kanban_update import (  # noqa: E402
+    cmd_create, cmd_flow, cmd_state, cmd_done, cmd_confirm, cmd_todo, load,
 )
-
-# ── 确保 data 目录和 tasks_source.json 存在（CI 环境可能没有）
-data_dir = TASKS_FILE.parent
-if data_dir.exists() and not data_dir.is_dir():
-    data_dir.unlink()
-data_dir.mkdir(parents=True, exist_ok=True)
-if not TASKS_FILE.exists():
-    TASKS_FILE.write_text('[]')
 
 
 def _get_task(tid):
@@ -31,12 +29,15 @@ def _get_task(tid):
 @pytest.fixture(autouse=True)
 def _backup_and_restore():
     """每个测试前备份数据，测试后恢复并清理测试任务。"""
-    backup = TASKS_FILE.read_text()
+    # 用 kb.TASKS_FILE 而不是 import 时拷贝的常量：直接执行本文件时，
+    # tests/conftest.py 会在模块 import 之后重绑该路径。
+    tasks_file = kb.TASKS_FILE
+    backup = tasks_file.read_text(encoding='utf-8')
     yield
-    TASKS_FILE.write_text(backup)
-    tasks = json.loads(TASKS_FILE.read_text())
+    tasks_file.write_text(backup, encoding='utf-8')
+    tasks = json.loads(tasks_file.read_text(encoding='utf-8'))
     tasks = [t for t in tasks if not t.get('id', '').startswith('JJC-TEST-')]
-    TASKS_FILE.write_text(json.dumps(tasks, ensure_ascii=False, indent=2))
+    tasks_file.write_text(json.dumps(tasks, ensure_ascii=False, indent=2), encoding='utf-8')
 
 
 # ── TEST 1: 脏标题(含文件路径+Conversation)应被清洗后创建
@@ -102,23 +103,62 @@ def test_state_update():
     assert t['org'] == '门下省', f"org应为门下省: {t['org']}"
 
 
-# ── TEST 8: done 完成
-def test_done():
-    cmd_create('JJC-TEST-E2E-08', '测试任务完成状态标记功能', 'Zhongshu', '中书省', '中书令')
-    cmd_done('JJC-TEST-E2E-08', '/tmp/output.md', '任务已完成')
+# ── TEST 8: done 只推进到 Review（#280 之后不再直接写 Done）
+def test_done_enters_review():
+    cmd_create('JJC-TEST-E2E-08', '测试任务完成后的审查状态流转', 'Doing', '尚书省', '工部尚书')
+    cmd_done('JJC-TEST-E2E-08', '/tmp/output.md', '执行完毕待汇总')
     t = _get_task('JJC-TEST-E2E-08')
     assert t is not None
-    assert t['state'] == 'Done', f"state应为Done: {t['state']}"
+    assert t['state'] == 'Review', f"state应为Review: {t['state']}"
+    assert t['org'] == '尚书省', f"org应回到尚书省: {t['org']}"
+    assert t['flow_log'][-1]['to'] == '尚书省', f"末条流转应指向尚书省: {t['flow_log'][-1]}"
+    assert 'outputMeta' in t, 'done 应同步写入 outputMeta'
 
 
-# ── TEST 9: 已完成任务不可覆盖
-def test_done_not_overwritable():
-    cmd_create('JJC-TEST-E2E-09', '测试已完成任务不可覆盖保护', 'Zhongshu', '中书省', '中书令')
-    cmd_done('JJC-TEST-E2E-09', '/tmp/output.md', '任务已完成')
-    cmd_create('JJC-TEST-E2E-09', '试图覆盖已完成的任务标题', 'Zhongshu', '中书省', '中书令')
+# ── TEST 9: 未进入执行态的 done 被拒绝
+def test_done_rejected_from_early_state():
+    cmd_create('JJC-TEST-E2E-09', '测试提前上报完成应被拒绝', 'Zhongshu', '中书省', '中书令')
+    cmd_done('JJC-TEST-E2E-09', '/tmp/output.md', '不该成功')
     t = _get_task('JJC-TEST-E2E-09')
-    assert t is not None
+    assert t['state'] == 'Zhongshu', f"状态不应变化: {t['state']}"
+    assert t.get('output', '') == '', '被拒绝时不应写入 output'
+
+
+# ── TEST 10: 子任务未完成时的 done 被拒绝
+def test_done_rejected_with_incomplete_todos():
+    cmd_create('JJC-TEST-E2E-10', '测试子任务未完成的收口拦截', 'Doing', '尚书省', '工部尚书')
+    cmd_todo('JJC-TEST-E2E-10', '1', '实现接口', 'in-progress')
+    cmd_done('JJC-TEST-E2E-10', '/tmp/output.md', '不该成功')
+    t = _get_task('JJC-TEST-E2E-10')
+    assert t['state'] == 'Doing', f"todos 未完成不应收口: {t['state']}"
+
+
+# ── TEST 11: Review→Done 属高风险，先落 PendingConfirm 待门下省确认
+def test_high_risk_review_to_done_needs_confirm():
+    cmd_create('JJC-TEST-E2E-11', '测试完结任务的高风险确认流程', 'Doing', '尚书省', '工部尚书')
+    cmd_done('JJC-TEST-E2E-11', '/tmp/output.md', '已完成')
+    cmd_state('JJC-TEST-E2E-11', 'Done')
+    t = _get_task('JJC-TEST-E2E-11')
+    assert t['state'] == 'PendingConfirm', f"应进入待确认: {t['state']}"
+    assert t['pending_confirm']['confirm_by'] == 'menxia', t['pending_confirm']
+    assert t['pending_confirm']['target_state'] == 'Done', t['pending_confirm']
+
+    cmd_confirm('JJC-TEST-E2E-11', 'approve', '准奏')
+    assert _get_task('JJC-TEST-E2E-11')['state'] == 'Done'
+
+
+# ── TEST 12: 已完成任务不可被覆盖
+def test_completed_task_not_overwritable():
+    cmd_create('JJC-TEST-E2E-12', '测试已完成任务不可覆盖保护', 'Doing', '尚书省', '工部尚书')
+    cmd_done('JJC-TEST-E2E-12', '/tmp/output.md', '已完成')
+    cmd_state('JJC-TEST-E2E-12', 'Done')
+    cmd_confirm('JJC-TEST-E2E-12', 'approve', '准奏')
+    assert _get_task('JJC-TEST-E2E-12')['state'] == 'Done'
+
+    cmd_create('JJC-TEST-E2E-12', '试图覆盖已完成任务的标题内容', 'Zhongshu', '中书省', '中书令')
+    t = _get_task('JJC-TEST-E2E-12')
     assert t['state'] == 'Done', f"仍应为Done: {t['state']}"
+    assert t['title'] == '测试已完成任务不可覆盖保护', f"标题不应被覆盖: {t['title']}"
 
 
 # ── 支持直接运行 python3 tests/test_e2e_kanban.py

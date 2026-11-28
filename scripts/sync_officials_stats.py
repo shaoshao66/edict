@@ -9,9 +9,20 @@ logging.basicConfig(level=logging.INFO, format='%(asctime)s [%(name)s] %(message
 
 BASE = pathlib.Path(__file__).resolve().parent.parent
 DATA = BASE / 'data'
-OPENCLAW_HOME = get_openclaw_home()
-AGENTS_ROOT = OPENCLAW_HOME / 'agents'
-OPENCLAW_CFG = OPENCLAW_HOME / 'openclaw.json'
+
+
+def openclaw_home() -> pathlib.Path:
+    """调用时解析，避免 import-time 快照（测试隔离依赖这一点）。"""
+    return get_openclaw_home()
+
+
+def agents_root() -> pathlib.Path:
+    return openclaw_home() / 'agents'
+
+
+def openclaw_cfg_path() -> pathlib.Path:
+    return openclaw_home() / 'openclaw.json'
+
 
 # Anthropic 定价（每1M token，美元）
 MODEL_PRICING = {
@@ -51,7 +62,7 @@ _OPENCLAW_CACHE = None
 def _load_openclaw_cfg():
     global _OPENCLAW_CACHE
     if _OPENCLAW_CACHE is None:
-        _OPENCLAW_CACHE = rj(OPENCLAW_CFG, {})
+        _OPENCLAW_CACHE = rj(openclaw_cfg_path(), {})
     return _OPENCLAW_CACHE
 
 
@@ -77,9 +88,9 @@ def get_model(agent_id):
 
 def scan_agent(agent_id):
     """从 sessions.json 读取 token 统计（累计所有 session）"""
-    sj = AGENTS_ROOT / agent_id / 'sessions' / 'sessions.json'
+    sj = agents_root() / agent_id / 'sessions' / 'sessions.json'
     if not sj.exists() and agent_id == 'taizi':
-        sj = AGENTS_ROOT / 'main' / 'sessions' / 'sessions.json'
+        sj = agents_root() / 'main' / 'sessions' / 'sessions.json'
     if not sj.exists():
         return {'tokens_in':0,'tokens_out':0,'cache_read':0,'cache_write':0,'sessions':0,'last_active':None,'messages':0}
     
@@ -109,7 +120,7 @@ def scan_agent(agent_id):
     else:
         sf_key = None
     if sf_key and data[sf_key].get('sessionFile'):
-        sf = AGENTS_ROOT / agent_id / 'sessions' / pathlib.Path(data[sf_key]['sessionFile']).name
+        sf = agents_root() / agent_id / 'sessions' / pathlib.Path(data[sf_key]['sessionFile']).name
         try:
             lines = sf.read_text(errors='ignore').splitlines()
             for ln in lines:

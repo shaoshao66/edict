@@ -28,7 +28,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from utils import get_openclaw_home, now_iso, safe_name, read_json
 
-OCLAW_HOME = get_openclaw_home()
+def oclaw_home() -> pathlib.Path:
+    """调用时解析，避免 import-time 快照（测试隔离依赖这一点）。"""
+    return get_openclaw_home()
 
 
 def _download_file(url: str, timeout: int = 30, retries: int = 3) -> str:
@@ -77,7 +79,7 @@ def add_remote(agent_id: str, name: str, source_url: str, description: str = '')
         return False
     
     # 设置 workspace
-    workspace = OCLAW_HOME / f'workspace-{agent_id}' / 'skills' / name
+    workspace = oclaw_home() / f'workspace-{agent_id}' / 'skills' / name
     workspace.mkdir(parents=True, exist_ok=True)
     skill_md = workspace / 'SKILL.md'
     
@@ -119,13 +121,13 @@ def add_remote(agent_id: str, name: str, source_url: str, description: str = '')
 
 def list_remote() -> bool:
     """列出所有已添加的远程 skills"""
-    if not OCLAW_HOME.exists():
+    if not oclaw_home().exists():
         print('❌ OCLAW_HOME 不存在')
         return False
     
     remote_skills = []
     
-    for ws_dir in OCLAW_HOME.glob('workspace-*'):
+    for ws_dir in oclaw_home().glob('workspace-*'):
         agent_id = ws_dir.name.replace('workspace-', '')
         skills_dir = ws_dir / 'skills'
         if not skills_dir.exists():
@@ -174,7 +176,7 @@ def update_remote(agent_id: str, name: str) -> bool:
         print(f'❌ 错误：agent_id 或 skill 名称含非法字符')
         return False
     
-    workspace = OCLAW_HOME / f'workspace-{agent_id}' / 'skills' / name
+    workspace = oclaw_home() / f'workspace-{agent_id}' / 'skills' / name
     source_json = workspace / '.source.json'
     
     if not source_json.exists():
@@ -201,7 +203,7 @@ def remove_remote(agent_id: str, name: str) -> bool:
         print(f'❌ 错误：agent_id 或 skill 名称含非法字符')
         return False
     
-    workspace = OCLAW_HOME / f'workspace-{agent_id}' / 'skills' / name
+    workspace = oclaw_home() / f'workspace-{agent_id}' / 'skills' / name
     source_json = workspace / '.source.json'
     
     if not source_json.exists():
@@ -228,7 +230,7 @@ def _get_configured_hub_base():
     if env_base:
         return env_base
 
-    hub_url_file = OCLAW_HOME / 'skills-hub-url'
+    hub_url_file = oclaw_home() / 'skills-hub-url'
     return hub_url_file.read_text().strip() if hub_url_file.exists() else None
 
 
@@ -304,7 +306,7 @@ def import_official_hub(agent_ids: list) -> bool:
         print(f'   1. 检查网络: curl -I <skill-url>')
         print(f'   2. 设置代理: export https_proxy=http://your-proxy:port')
         print(f'   3. 自定义 Hub: export {_HUB_BASE_ENV}=https://your-hub/raw-base')
-        print(f'   4. 自定义源: echo "https://your-hub/raw-base" > {OCLAW_HOME / "skills-hub-url"}')
+        print(f'   4. 自定义源: echo "https://your-hub/raw-base" > {oclaw_home() / "skills-hub-url"}')
         print(f'   5. 单独重试: python3 scripts/skill_manager.py add-remote --agent <agent> --name <skill> --source <url>')
     return success == total
 

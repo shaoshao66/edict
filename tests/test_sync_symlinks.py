@@ -43,7 +43,10 @@ def project(tmp_path, monkeypatch):
     # Patch module-level state
     monkeypatch.setattr(sac, 'BASE', proj)
     monkeypatch.setattr(sac, '_SOUL_DEPLOY_MAP', {'agent-a': 'aaa'})
-    monkeypatch.setattr(pathlib.Path, 'home', staticmethod(lambda: home))
+    # openclaw_home() 每次调用时解析 OPENCLAW_HOME 环境变量，
+    # 用环境变量隔离，贴近真实运行方式。
+    (home / '.openclaw').mkdir(parents=True)
+    monkeypatch.setenv('OPENCLAW_HOME', str(home / '.openclaw'))
 
     return types.SimpleNamespace(root=proj, scripts=scripts, data=data, home=home)
 
